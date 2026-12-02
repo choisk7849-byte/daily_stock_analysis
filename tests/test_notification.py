@@ -869,7 +869,7 @@ class TestNotificationServiceReportGeneration(unittest.TestCase):
             dashboard={
                 "battle_plan": {
                     "sniper_points": {
-                        "ideal_buy": "70,000원",
+                        "ideal_buy": "이상적 매수점: 70700.00 (MA5 지지 확인)",
                         "take_profit": "78,000원",
                         "stop_loss": "N/A",
                     }
@@ -879,10 +879,15 @@ class TestNotificationServiceReportGeneration(unittest.TestCase):
 
         out = service.generate_brief_report([result], report_date="2026-11-26")
 
-        self.assertIn("💰 현재가 72,000", out)
-        self.assertIn("🎯 이상적 매수가 70,000원", out)
-        self.assertIn("🎊 목표가 78,000원", out)
+        self.assertIn("\n💰 현재가 72,000\n🎯 이상적 매수가 70,700\n🎊 목표가 78,000원", out)
+        self.assertNotIn("MA5", out)
         self.assertNotIn("손절가", out)
+
+    def test_format_brief_price_keeps_text_without_single_leading_price(self):
+        fmt = NotificationService._format_brief_price
+        self.assertEqual(fmt("목표가: 170,000~172,000원"), "170,000~172,000원")
+        self.assertEqual(fmt("MA5 부근"), "MA5 부근")
+        self.assertEqual(fmt(150.25), "150.25")
 
     @mock.patch("src.notification.get_config")
     def test_generate_aggregate_report_routes_by_report_type(self, mock_get_config: mock.MagicMock):

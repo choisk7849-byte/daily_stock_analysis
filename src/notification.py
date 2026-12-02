@@ -17,6 +17,7 @@ A股自选股智能分析系统 - 通知层
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -1891,8 +1892,29 @@ class NotificationService(
 
         return content
 
+    @classmethod
+    def _format_brief_price(cls, value: Any) -> str:
+        """Reduce a price value to the bare price for brief reports.
+
+        Model output such as "목표가: 1200000.00 (설명)" becomes "1,200,000".
+        Text that does not start with a single plain price (ranges, indicator
+        names) is kept, minus its label prefix, and truncated.
+        """
+        if isinstance(value, (int, float)):
+            number, suffix = float(value), ''
+        else:
+            text = re.sub(r'^\s*[^\d:：()（）]{1,20}[:：]\s*', '', cls._clean_sniper_value(value)).strip()
+            match = re.match(r'^(\d[\d,]*(?:\.\d+)?)\s*(원)?\s*(?:$|[(（])', text)
+            if not match:
+                return text[:30]
+            number, suffix = float(match.group(1).replace(',', '')), match.group(2) or ''
+        formatted = f"{number:,.0f}" if number.is_integer() else f"{number:,.2f}"
+        return formatted + suffix
+
     def _brief_price_levels_line(self, result: AnalysisResult, labels: Dict[str, str]) -> str:
-        """Build the per-stock price line (current price, entry, target, stop) for brief reports.
+        """Build the per-stock price block (current price, entry, target, stop) for brief reports.
+
+        Each available value is placed on its own line.
 
         Returns an empty string when none of the values are available, so the
         brief layout is unchanged for results without price levels.
@@ -1910,9 +1932,7 @@ class NotificationService(
 
         parts: List[str] = []
         if price not in (None, '', 'N/A'):
-            if isinstance(price, (int, float)):
-                price = f"{price:,.0f}" if abs(price) >= 100 else f"{price:,.2f}"
-            parts.append(f"💰 {labels['current_price_label']} {price}")
+            parts.append(f"💰 {labels['current_price_label']} {self._format_brief_price(price)}")
         for key, emoji, label_key in (
             ('ideal_buy', '🎯', 'ideal_buy_label'),
             ('take_profit', '🎊', 'take_profit_label'),
@@ -1921,8 +1941,8 @@ class NotificationService(
             value = sniper.get(key)
             if value in (None, '', 'N/A'):
                 continue
-            parts.append(f"{emoji} {labels[label_key]} {self._clean_sniper_value(value)[:20]}")
-        return " | ".join(parts)
+            parts.append(f"{emoji} {labels[label_key]} {self._format_brief_price(value)}")
+        return "\n".join(parts)
 
     def generate_brief_report(
         self,
