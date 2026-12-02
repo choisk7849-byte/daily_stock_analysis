@@ -75,6 +75,22 @@ class TestDailyKrScreen(unittest.TestCase):
         picks = screen.select_candidates(universe, history, 2)
         self.assertEqual(len(picks), 2)
 
+    def test_weak_signals_fill_up_to_top_n_after_strong_ones(self):
+        universe = [{"symbol": f"00000{i}.KS", "name": f"S{i}"} for i in range(4)]
+        history = {u["symbol"]: _uptrend_with_breakout() for u in universe}
+        scores = {"S0": 2, "S1": 5, "S2": 1, "S3": 3}
+        original = screen.score_stock
+        names = iter(["S0", "S1", "S2", "S3"])
+        screen.score_stock = lambda ind: {"score": scores[next(names)], "reasons": ["테스트"]}
+        try:
+            picks = screen.select_candidates(universe, history, 3)
+        finally:
+            screen.score_stock = original
+        self.assertEqual([p["name"] for p in picks], ["S1", "S3", "S0"])
+        self.assertEqual([p["strong"] for p in picks], [True, False, False])
+        text = screen.format_message(picks, datetime(2026, 12, 3, 8, 5, tzinfo=ZoneInfo("Asia/Seoul")), 100)
+        self.assertEqual(text.count("약한 신호(참고)"), 2)
+
     def test_message_puts_each_price_on_its_own_line_without_recommendation_wording(self):
         picks = screen.select_candidates(
             [{"symbol": "005930.KS", "name": "Sample"}], {"005930.KS": _uptrend_with_breakout()}, 1

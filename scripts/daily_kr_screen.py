@@ -34,6 +34,7 @@ UNIVERSE_SIZE = 100
 MIN_MARKET_CAP_KRW = 1e12
 MIN_ROWS = 61
 MIN_SCORE = 4
+MIN_SCORE_FILL = 2  # 강한 신호가 TOP_N 에 못 미칠 때 채워 넣는 최소 점수(약한 신호로 표시)
 MAX_SCORE = 6
 RSI_OVERHEATED = 75
 
@@ -169,10 +170,11 @@ def select_candidates(
         if ind is None:
             continue
         scored = score_stock(ind)
-        if scored is None or scored["score"] < MIN_SCORE:
+        if scored is None or scored["score"] < MIN_SCORE_FILL:
             continue
         picks.append(
             {
+                "strong": scored["score"] >= MIN_SCORE,
                 "symbol": item["symbol"],
                 "name": item["name"],
                 "score": scored["score"],
@@ -182,6 +184,7 @@ def select_candidates(
             }
         )
     picks.sort(key=lambda p: (-p["score"], -p["volume_ratio"]))
+    # 강한 신호 우선, 모자라면 약한 신호로 TOP_N 까지 채운다(점수순 정렬이라 강한 신호가 항상 앞)
     return picks[:top_n]
 
 
@@ -200,7 +203,8 @@ def format_message(picks: List[Dict[str, Any]], now: datetime, universe_size: in
         blocks.append(
             "\n".join(
                 [
-                    f"{index}. {pick['name']}({pick['symbol']}) · 점수 {pick['score']}/{MAX_SCORE}",
+                    f"{index}. {pick['name']}({pick['symbol']}) · 점수 {pick['score']}/{MAX_SCORE}"
+                    + ("" if pick.get("strong", True) else " · 약한 신호(참고)"),
                     f"   조건: {', '.join(pick['reasons'])}",
                     f"   💰 종가 {_won(lv['close'])}",
                     f"   🛡 지지선 {_won(lv['support'])}",
