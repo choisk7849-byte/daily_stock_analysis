@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - [新功能] 每日分析工作流新增韩语多区域要闻简报步骤（`scripts/daily_news_brief.py`，复用 Tavily / Gemini / Telegram 现有密钥，失败不影响主分析）
 - [改进] brief 报告中个股现价、买入价、目标价、止损价逐行展示，并去除重复标签与括号说明，价格按千分位格式化
-- [修复] 每日分析工作流的定时触发从整点改为每个工作日 23:07 UTC（KST 08:07），避开 GitHub 整点调度高峰导致的触发丢失
+- [修复] 每日分析工作流的定时触发从整点改为每个工作日 23:05 UTC（KST 08:05），避开 GitHub 整点调度高峰导致的触发丢失
 
 ## [3.35.0] - 2026-11-16
 
