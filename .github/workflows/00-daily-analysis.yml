@@ -589,6 +589,15 @@ jobs:
           TELEGRAM_MESSAGE_THREAD_ID: ${{ secrets.TELEGRAM_MESSAGE_THREAD_ID }}
         run: python scripts/daily_news_brief.py
 
+      - name: 기술적 스크리닝 후보 (한국 주식, 실패해도 분석 결과에 영향 없음)
+        if: always()
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_MESSAGE_THREAD_ID: ${{ secrets.TELEGRAM_MESSAGE_THREAD_ID }}
+        run: python scripts/daily_kr_screen.py
+
       - name: 上传分析报告
         uses: actions/upload-artifact@v6
         if: always()
