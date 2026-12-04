@@ -1,13 +1,13 @@
 name: 每日股票分析
 
 on:
-  # 정기 실행 - 한국 시간 평일 아침. 예약 실행이 누락·지연되는 경우가 잦아 세 번 예약하고,
-  # 앞선 실행이 이미 성공(또는 진행 중)이면 뒤의 예약은 guard 작업에서 건너뛴다.
-  # 정각(:00)은 누락이 더 잦아 5분 어긋나게 둔다
+  # 정기 실행 - 한국 시간 평일 08:00 리포트. GitHub 예약 실행은 1~2시간 넘게 늦는 경우가 있어
+  # 일찍 예약하고 guard 작업이 08:00까지 기다린다. 뒤의 예약은 앞선 실행이 있으면 건너뛰는 보험이다.
+  # 정각(:00)은 누락이 더 잦아 몇 분 어긋나게 둔다
   schedule:
-    - cron: '5 23 * * 0-4'     # UTC 일~목 23:05 = KST 월~금 08:05
-    - cron: '35 23 * * 0-4'    # KST 월~금 08:35 (보험)
-    - cron: '5 0 * * 1-5'      # UTC 월~금 00:05 = KST 월~금 09:05 (보험)
+    - cron: '7 20 * * 0-4'     # UTC 일~목 20:07 = KST 월~금 05:07
+    - cron: '7 21 * * 0-4'     # KST 월~금 06:07 (보험)
+    - cron: '5 23 * * 0-4'     # KST 월~금 08:05 (보험: 앞선 실행이 없거나 실패했을 때)
   
   # 手动触发
   workflow_dispatch:
@@ -27,15 +27,12 @@ on:
         default: false
         type: boolean
 
-# 并发控制：同一时间只运行一个分析任务
-concurrency:
-  group: stock-analysis
-  cancel-in-progress: false
-
 jobs:
-  # 예약 실행 중복 방지: 오늘(KST) 이 실행보다 먼저 시작된 실행이 성공했거나 진행 중이면 건너뛴다(서로 건너뛰는 일 방지). 수동 실행은 항상 진행한다.
+  # 예약 실행 전용 대기·중복 방지. 오늘(KST) 먼저 시작된 실행이나 수동 실행이 진행 중이거나 분석에 성공했으면
+  # 건너뛰고, 아니면 KST 08:00까지 기다린 뒤 한 번 더 확인한다. 수동 실행은 기다리지 않고 바로 진행한다.
   guard:
     runs-on: ubuntu-latest
+    timeout-minutes: 300
     permissions:
       actions: read
     outputs:
@@ -44,18 +41,41 @@ jobs:
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "${{ github.event_name }}" != "schedule" ]; then echo "skip=false" >> "$GITHUB_OUTPUT"; exit 0; fi
-          START=$(date -u -d "$(TZ=Asia/Seoul date +%F) 00:00 +09:00" +%Y-%m-%dT%H:%M:%SZ)
-          N=$(gh api "repos/${{ github.repository }}/actions/workflows/00-daily-analysis.yml/runs?per_page=30&created=>=${START}" \
-            --jq '[.workflow_runs[] | select(.id < ${{ github.run_id }}) | select(.status=="in_progress" or .status=="queued" or .conclusion=="success")] | length')
-          echo "오늘 이미 처리된 실행 수: ${N}"
-          if [ "${N:-0}" -gt 0 ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
+          if [ "$EVENT" != "schedule" ]; then echo "skip=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          TODAY=$(TZ=Asia/Seoul date +%F)
+          START=$(date -u -d "$TODAY 00:00 +09:00" +%Y-%m-%dT%H:%M:%SZ)
+          handled() {
+            gh api "repos/$REPO/actions/workflows/00-daily-analysis.yml/runs?per_page=30&created=>=$START" \
+              --jq ".workflow_runs[] | select(.id != $RUN_ID and (.id < $RUN_ID or .event == \"workflow_dispatch\")) | \"\(.id) \(.status)\"" > runs.txt
+            while read -r id status; do
+              [ "$status" != "completed" ] && return 0
+              ok=$(gh api "repos/$REPO/actions/runs/$id/jobs" --jq '[.jobs[] | select(.name=="analyze" and .conclusion=="success")] | length')
+              [ "$ok" -gt 0 ] && return 0
+            done < runs.txt
+            return 1
+          }
+          skip() { echo "오늘 실행이 이미 있어 건너뜁니다"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          if handled; then skip; fi
+          WAIT=$(( $(date -d "$TODAY 08:00 +09:00" +%s) - $(date +%s) ))
+          if [ "$WAIT" -gt 0 ]; then
+            echo "KST 08:00까지 ${WAIT}초 대기"
+            sleep "$WAIT"
+            if handled; then skip; fi
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
 
   analyze:
     needs: guard
     if: needs.guard.outputs.skip != 'true'
     runs-on: ubuntu-latest
+    # 并发控制：同一时间只运行一个分析任务（作业级别，避免等待中的定时运行挡住手动运行）
+    concurrency:
+      group: stock-analysis
+      cancel-in-progress: false
     # 兼容误将 STOCK_LIST 配到同名 Environment variables 的场景；
     # 推荐位置仍是 Settings -> Secrets and variables -> Actions -> Repository variables。
     environment: STOCK_LIST
